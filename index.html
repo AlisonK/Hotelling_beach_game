@@ -1,0 +1,263 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>BEACH GAME - Hotelling Model</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+        }
+        #beach {
+            width: 800px;
+            height: 100px;
+            border: 1px solid #000;
+            position: relative;
+            margin: 20px auto;
+            cursor: pointer;
+        }
+        .stand {
+            width: 20px;
+            height: 40px;
+            position: absolute;
+            bottom: 0;
+            transform: translateX(-50%);
+        }
+        .person {
+            width: 5px;
+            height: 5px;
+            background-color: black;
+            position: absolute;
+            bottom: 10px;
+        }
+        .yardage {
+            position: absolute;
+            bottom: 50px;
+            width: 40px;
+            text-align: center;
+            transform: translateX(-50%);
+        }
+        .marketShare {
+            position: absolute;
+            bottom: 0;
+            height: 100%;
+            opacity: 0.3;
+        }
+        .instructions {
+            font-size: 0.9em;
+            color: blue;
+        }
+        .parent-instructions {
+            font-size: 0.8em;
+            color: green;
+        }
+    </style>
+</head>
+<body>
+    <h1>BEACH GAME - Hotelling Model</h1>
+    <p class="instructions">Click on the beach to place the stands.</p>
+    <p class="instructions">Player 1 goes first, then Player 2, then Player 3.</p>
+    <p class="instructions">FEEL FREE TO MODIFY THE PLAYER NAMES AND THEIR COLORS <span title="In this game, each player places a stand on the beach to maximize their market share. Market share is determined by the distance customers need to travel to each stand."></span></p>
+    <div id="playerInputs">
+        <label>Player 1 Name: <input type="text" id="player1" value="Player 1"></label>
+        <label>Color: <input type="color" id="color1" value="#63FFAC"></label>
+        <label>Player 2 Name: <input type="text" id="player2" value="Player 2"></label>
+        <label>Color: <input type="color" id="color2" value="#ff00ff"></label>
+        <label>Player 3 Name: <input type="text" id="player3" value="Player 3"></label>
+        <label>Color: <input type="color" id="color3" value="#adff2f"></label>
+    </div>
+    <div>
+        <label for="numPlayers">Number of Players:</label>
+        <select id="numPlayers">
+            <option value="1">Monopoly</option>
+            <option value="2">Duopoly</option>
+            <option value="3" selected>Triopoly</option>
+            <option value="custom">Custom</option>
+        </select>
+        <input type="number" id="customPlayers" value="3" min="1" style="display: none;">
+        <div id="customPlayerColors" style="display: none;"></div>
+    </div>
+    <div id="beach"></div>
+    <p id="result"></p>
+    <p id="score"></p>
+    <button onclick="resetGame()">Start New Round</button>
+    <button onclick="refreshGame()">Refresh Game</button>
+
+    <script>
+        const beach = document.getElementById('beach');
+        const beachWidth = 800;
+        const result = document.getElementById('result');
+        const score = document.getElementById('score');
+        const numPlayersSelect = document.getElementById('numPlayers');
+        const customPlayersInput = document.getElementById('customPlayers');
+        const customPlayerColorsDiv = document.getElementById('customPlayerColors');
+        let stands = [];
+        let currentPlayer = 1;
+        let round = 1;
+        let scores = {};
+        let currentScores = {};
+        let numPlayers = 3;
+        const defaultColors = ['#FA555C', '#3527F5', '#FCFB81'];
+
+        function generatePlayerInputs(num) {
+            const playerInputs = document.getElementById('playerInputs');
+            playerInputs.innerHTML = ''; // Clear existing inputs
+            
+            for (let i = 0; i < num; i++) {
+                const div = document.createElement('div');
+                div.innerHTML = `
+                    <label>Player ${i+1} Name: <input type="text" id="player${i+1}" value="${i === 0 ? 'Player 1' : i === 1 ? 'Player 2' : i === 2 ? 'Player 3' : 'Player ' + (i+1)}"></label>
+                    <label>Color: <input type="color" id="color${i+1}" value="${i < 3 ? defaultColors[i] : getRandomColor()}"></label>
+                `;
+                playerInputs.appendChild(div);
+                scores[`player${i+1}`] = 0;
+                currentScores[`player${i+1}`] = 0;
+            }
+        }
+
+        function getRandomColor() {
+            return '#' + Math.floor(Math.random()*16777215).toString(16);
+        }
+
+        numPlayersSelect.addEventListener('change', (e) => {
+            if (e.target.value === 'custom') {
+                customPlayersInput.style.display = 'inline';
+                customPlayerColorsDiv.style.display = 'block';
+                numPlayers = parseInt(customPlayersInput.value);
+                generatePlayerInputs(numPlayers);
+            } else {
+                customPlayersInput.style.display = 'none';
+                customPlayerColorsDiv.style.display = 'none';
+                numPlayers = parseInt(e.target.value);
+                generatePlayerInputs(numPlayers);
+            }
+            refreshGame();
+        });
+
+        customPlayersInput.addEventListener('input', (e) => {
+            numPlayers = parseInt(e.target.value);
+            generatePlayerInputs(numPlayers);
+            refreshGame();
+        });
+
+        function createPerson(x) {
+            const person = document.createElement('div');
+            person.classList.add('person');
+            person.style.left = `${x}px`;
+            beach.appendChild(person);
+        }
+
+        function populateBeach() {
+            for (let i = 0; i < beachWidth; i += 20) {
+                createPerson(i);
+            }
+        }
+
+        function createYardageMarkers() {
+            for (let i = 0; i <= beachWidth; i += 80) { // 800px / 10 = 80px per yardage
+                const yardage = document.createElement('div');
+                yardage.classList.add('yardage');
+                yardage.style.left = `${i}px`;
+                yardage.innerHTML = `${i / 8}`; // Convert to 0-100 scale
+                beach.appendChild(yardage);
+            }
+        }
+
+        function placeStand(event) {
+            if (currentPlayer > numPlayers) return;
+
+            const rect = beach.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+
+            const stand = document.createElement('div');
+            stand.classList.add('stand');
+            stand.id = `stand${currentPlayer}`;
+            stand.style.left = `${x}px`;
+            stand.style.backgroundColor = document.getElementById(`color${currentPlayer}`).value;
+            beach.appendChild(stand);
+
+            stands.push({x: x, color: stand.style.backgroundColor, name: document.getElementById(`player${currentPlayer}`).value});
+
+            if (currentPlayer === numPlayers) {
+                calculateMarketShare();
+            } else {
+                currentPlayer++;
+            }
+        }
+
+        function calculateMarketShare() {
+            stands.sort((a, b) => a.x - b.x);
+            const marketShares = {};
+
+            document.querySelectorAll('.marketShare').forEach(el => el.remove());
+
+            for (let i = 0; i < stands.length; i++) {
+                const leftBoundary = i === 0 ? 0 : (stands[i - 1].x + stands[i].x) / 2;
+                const rightBoundary = i === stands.length - 1 ? beachWidth : (stands[i].x + stands[i + 1].x) / 2;
+                const share = ((rightBoundary - leftBoundary) / beachWidth) * 100;
+                if (!marketShares[stands[i].name]) {
+                    marketShares[stands[i].name] = 0;
+                }
+                marketShares[stands[i].name] += share;
+
+                const marketShareDiv = document.createElement('div');
+                marketShareDiv.classList.add('marketShare');
+                marketShareDiv.style.left = `${leftBoundary}px`;
+                marketShareDiv.style.width = `${rightBoundary - leftBoundary}px`;
+                marketShareDiv.style.backgroundColor = stands[i].color;
+                beach.appendChild(marketShareDiv);
+            }
+
+            result.innerHTML = Object.entries(marketShares).map(([name, share]) => 
+                `${name} Stand Market Share: ${share.toFixed(2)}%`
+            ).join('<br>');
+
+            updateScores(marketShares);
+            currentPlayer = numPlayers + 1; // Game over
+        }
+
+        function updateScores(shares) {
+            for (let i = 0; i < numPlayers; i++) {
+                const playerName = document.getElementById(`player${i+1}`).value;
+                currentScores[`player${i+1}`] = shares[playerName] || 0;
+                scores[`player${i+1}`] += currentScores[`player${i+1}`];
+            }
+            const playerNames = Array.from({length: numPlayers}, (_, i) => document.getElementById(`player${i+1}`).value);
+            score.innerHTML = `
+                Current Round Scores:<br>
+                ${playerNames.map((name, index) => `${name}: ${currentScores[`player${index+1}`].toFixed(2)}`).join('<br>')}<br><br>
+                Total Scores after ${round} round(s):<br>
+                ${playerNames.map((name, index) => `${name}: ${scores[`player${index+1}`].toFixed(2)}`).join('<br>')}
+            `;
+            round++;
+        }
+
+        function resetGame() {
+            beach.innerHTML = '';
+            populateBeach();
+            createYardageMarkers();
+            stands = [];
+            currentPlayer = 1;
+            result.innerHTML = '';
+        }
+
+        function refreshGame() {
+            scores = {};
+            currentScores = {};
+            for (let i = 0; i < numPlayers; i++) {
+                scores[`player${i+1}`] = 0;
+                currentScores[`player${i+1}`] = 0;
+            }
+            round = 1;
+            resetGame();
+            score.innerHTML = '';
+        }
+
+        beach.addEventListener('click', placeStand);
+        populateBeach();
+        createYardageMarkers();
+        generatePlayerInputs(numPlayers);
+    </script>
+</body>
+</html>
